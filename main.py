@@ -10,6 +10,7 @@ import backup
 import bot as bot_mod
 import config
 import db
+import emo
 import server
 
 
@@ -25,6 +26,7 @@ async def main():
     bot = Bot(config.BOT_TOKEN, session=session)
     await backup.restore_if_empty()                          # deploydan keyin baza bo'sh bo'lsa — zaxiradan tiklaymiz
     db.init_db()
+    emo.load()                                               # premium emoji xaritasi va rejimi
     if not config.BOT_USERNAME:
         config.BOT_USERNAME = (await bot.get_me()).username
     try:

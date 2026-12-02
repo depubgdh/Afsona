@@ -1,23 +1,38 @@
-"""Telegram Bot API (faqat kerakli qismi). Hamma yuborish shu yerdan o'tadi — bot ham, Mini App ham bir xil ishlaydi."""
+"""Telegram Bot API (faqat kerakli qismi). Hamma yuborish shu yerdan o'tadi — bot ham, Mini App ham bir xil ishlaydi.
+
+Premium emoji: send*/edit* so'rovlari yuborilishidan oldin emo.apply() orqali o'giriladi. Telegram rad etsa (400) —
+o'sha so'rov oddiy emoji bilan qayta yuboriladi. Premium emoji kerak bo'lmagan joyda (masalan kanal posti) _premium=False bering."""
 import asyncio
 import json
 
 import config
+import emo
 
 
 def _base() -> str:
     return (config.BOT_API_URL or "https://api.telegram.org") + "/bot{}/{}"
 
 
-async def call(method: str, **params):
+def _wants_premium(method: str) -> bool:
+    return method.startswith(("send", "edit"))
+
+
+async def _post(method: str, params: dict):
     import aiohttp
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
         async with s.post(_base().format(config.BOT_TOKEN, method), json=params) as r:
             return await r.json()
 
 
-async def upload(method: str, field: str, filename: str, data: bytes, mime: str, **params):
-    """Fayl yuklab yuborish (reklama rasmi/GIF/videosi bazadan keladi)."""
+async def call(method: str, _premium: bool = True, **params):
+    p = emo.apply(params) if (_premium and _wants_premium(method)) else params
+    d = await _post(method, p)
+    if p is not params and not d.get("ok") and d.get("error_code") == 400:
+        d = await _post(method, params)                # premium emoji o'tmadi — oddiy emoji bilan qayta
+    return d
+
+
+async def _upload_once(method: str, field: str, filename: str, data: bytes, mime: str, params: dict):
     import aiohttp
     form = aiohttp.FormData()
     for k, v in params.items():
@@ -26,6 +41,15 @@ async def upload(method: str, field: str, filename: str, data: bytes, mime: str,
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120)) as s:
         async with s.post(_base().format(config.BOT_TOKEN, method), data=form) as r:
             return await r.json()
+
+
+async def upload(method: str, field: str, filename: str, data: bytes, mime: str, _premium: bool = True, **params):
+    """Fayl yuklab yuborish (reklama rasmi/GIF/videosi bazadan keladi)."""
+    p = emo.apply(params) if (_premium and _wants_premium(method)) else params
+    d = await _upload_once(method, field, filename, data, mime, p)
+    if p is not params and not d.get("ok") and d.get("error_code") == 400:
+        d = await _upload_once(method, field, filename, data, mime, params)
+    return d
 
 
 async def download_file(file_id: str, raw: bool = False):

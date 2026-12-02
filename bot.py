@@ -4,13 +4,14 @@ import re
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import CallbackQuery, ChatMemberUpdated, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
+from aiogram.types import CallbackQuery, ChatMemberUpdated, Message
 
 import api
 import config
 import db
 import backup
 import deliver
+import emo
 import subs
 import tgapi
 
@@ -24,8 +25,16 @@ def parse_code(text: str):
     return int(m.group(1)) if m else None
 
 
-def app_kb(text="🎬 Kinolarni ochish", path="") -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=text, web_app=WebAppInfo(url=config.WEBAPP_URL + path))]])
+def app_kb(text="🎬 Kinolarni ochish", path="") -> dict:
+    return {"inline_keyboard": [[{"text": text, "web_app": {"url": config.WEBAPP_URL + path}}]]}
+
+
+async def say(msg, text: str, kb=None, reply_markup=None, **kw):
+    """Xabar yuborish: tgapi orqali — shu yerda emojilar Premium emojiga o'giriladi (sozlamaga qarab)."""
+    kb = kb or reply_markup
+    if kb:
+        kw["reply_markup"] = kb
+    return await tgapi.send_message(msg.chat.id, text, **kw)
 
 
 async def need_sub(chat_id: int, uid: int, cb_data: str) -> bool:
@@ -42,9 +51,9 @@ async def send_by_id(m: Message, mid: int):
         return
     res = await deliver.send_movie(m.chat.id, m.from_user.id, mid)
     if res == "none":
-        await m.answer("😕 Kino topilmadi.")
+        await say(m, "😕 Kino topilmadi.")
     elif res == "fail":
-        await m.answer("⚠️ Kinoni yuborib bo‘lmadi. Birozdan so‘ng urinib ko‘ring.")
+        await say(m, "⚠️ Kinoni yuborib bo‘lmadi. Birozdan so‘ng urinib ko‘ring.")
 
 
 @router.message(CommandStart())
@@ -61,13 +70,53 @@ async def start(m: Message, command: CommandObject):
         if mv:
             return await send_by_id(m, mv["id"])
     text = db.get_settings()["welcome"].replace("{name}", u.first_name or u.username or "do‘st")
-    await m.answer(text, reply_markup=app_kb())
+    await say(m, text, reply_markup=app_kb())
+
+
+EMOJI_HELP = ("Premium emoji sozlash:\n"
+              "1) Emoji to‘plamining havolasini yuboring (masalan t.me/addemoji/NOM), yoki\n"
+              "2) kerakli emojilarni Premium emoji qilib bitta xabarda yuboring — bot ularni o‘rganib oladi.\n"
+              "Rejimni (Premium emoji / Maxsus belgilar) Mini App → Admin → Sozlamalar → Emoji bo‘limida almashtirasiz.")
+
+
+def emoji_report() -> str:
+    st = emo.status()
+    t = f"Premium emoji: {'yoqilgan' if st['mode'] == 'premium' else 'o‘chirilgan (oddiy belgilar ishlaydi)'}. Topilgan: {st['count']} / {st['total']}."
+    if st["missing"]:
+        t += "\nYetishmaydi (oddiy emoji bo‘lib qoladi): " + " ".join(st["missing"])
+    return t
+
+
+async def admin_emoji(m: Message) -> bool:
+    """Admin botga Premium emoji yoki emoji to'plami havolasini yuborsa — o'rganib oladi."""
+    text = m.text or ""
+    ents = [e for e in (m.entities or []) if e.type == "custom_emoji"]
+    if ents:
+        n = emo.learn([(e.extract_from(text), e.custom_emoji_id) for e in ents])
+        await say(m, f"Premium emoji o‘rganildi: {n} ta.\n" + emoji_report())
+        return True
+    mm = re.search(r"t\.me/addemoji/\w+", text)
+    if mm:
+        try:
+            r = await emo.load_set(emo.parse_set(mm.group(0)))
+        except db.DbError as e:
+            await say(m, "⚠️ " + e.msg)
+            return True
+        await say(m, f"«{r['title']}» to‘plamidan {r['found']} ta emoji olindi.\n" + emoji_report())
+        return True
+    return False
+
+
+@router.message(Command("emoji"))
+async def emoji_cmd(m: Message):
+    if m.from_user.id in config.ADMIN_IDS:
+        await say(m, emoji_report() + "\n\n" + EMOJI_HELP)
 
 
 @router.message(Command("admin"))
 async def admin(m: Message):
     if m.from_user.id in config.ADMIN_IDS:
-        await m.answer("🛠 Admin panel Mini App ichida: ochib, yuqoridagi ⚙ tugmasini bosing.", reply_markup=app_kb("🛠 Admin panelni ochish"))
+        await say(m, "🛠 Admin panel Mini App ichida: ochib, yuqoridagi ⚙ tugmasini bosing.", reply_markup=app_kb("🛠 Admin panelni ochish"))
 
 
 @router.message(F.chat.type == "private", F.document, F.document.file_name.startswith("kinobot-backup"))
@@ -78,9 +127,10 @@ async def restore_backup(m: Message):
     data, _ = await tgapi.download_file(m.document.file_id, raw=True)
     if data and backup.install(data):
         db.init_db()
-        await m.answer("Baza zaxiradan tiklandi.")
+        emo.load()
+        await say(m, "Baza zaxiradan tiklandi.")
     else:
-        await m.answer("Zaxira faylini o‘qib bo‘lmadi.")
+        await say(m, "Zaxira faylini o‘qib bo‘lmadi.")
 
 
 @router.message(F.chat.type == "private", F.video | F.document)
@@ -90,13 +140,13 @@ async def got_file(m: Message):
     db.ensure_user(u.id, u.username or "", u.first_name or "", "")
     f = m.video or m.document
     if m.document and not (m.document.mime_type or "").startswith("video/"):
-        return await m.answer("Faqat video fayl yuboring.")
+        return await say(m, "Faqat video fayl yuboring.")
     if not db.can_post(u.id):
-        return await m.answer("🔒 Kino joylash uchun admin ruxsati kerak. Mini App → «Kino joylash» bo‘limida so‘rov yuboring.", reply_markup=app_kb("📝 So‘rov yuborish", "?tab=post"))
+        return await say(m, "🔒 Kino joylash uchun admin ruxsati kerak. Mini App → «Kino joylash» bo‘limida so‘rov yuboring.", reply_markup=app_kb("📝 So‘rov yuborish", "?tab=post"))
     uid = db.upload_add(u.id, "video" if m.video else "document", f.file_id, f.file_unique_id, f.file_size or 0, getattr(f, "duration", 0) or 0,
                         getattr(f, "file_name", "") or (m.caption or ""), (f.thumbnail.file_id if getattr(f, "thumbnail", None) else ""))
     mb = (f.file_size or 0) / 1048576
-    await m.answer(f"✅ Video qabul qilindi{f' ({mb:.0f} MB)' if mb else ''}.\nEndi ma’lumotlarini to‘ldiring: nomi, rasmi, hashtag, emotsiya, yosh chegarasi.",
+    await say(m, f"✅ Video qabul qilindi{f' ({mb:.0f} MB)' if mb else ''}.\nEndi ma’lumotlarini to‘ldiring: nomi, rasmi, hashtag, emotsiya, yosh chegarasi.",
                    reply_markup=app_kb("📝 Ma’lumotlarni to‘ldirish", "?tab=post"))
 
 
@@ -105,6 +155,8 @@ async def text_msg(m: Message):
     u = m.from_user
     db.ensure_user(u.id, u.username or "", u.first_name or "", "")
     text = (m.text or "").strip()
+    if u.id in config.ADMIN_IDS and await admin_emoji(m):
+        return
     if u.id in config.ADMIN_IDS and subs.parse_tme(text) and not parse_code(text):
         return await admin_link(m, text)
     code = parse_code(text)
@@ -112,16 +164,16 @@ async def text_msg(m: Message):
         mv = db.movie_by_code(code)
         if mv:
             return await send_by_id(m, mv["id"])
-        return await m.answer(f"😕 {code}-kodli kino topilmadi.")
+        return await say(m, f"😕 {code}-kodli kino topilmadi.")
     if await need_sub(m.chat.id, u.id, "sub:0"):
         return
     rows = db.search(text, 8)
     if rows and rows[0]["title"].strip().lower() == text.lower() and len(rows) == 1 or (rows and rows[0]["aliases"] and text.lower() in rows[0]["aliases"].split(",")):
         return await send_by_id(m, rows[0]["id"])
     if not rows:
-        return await m.answer("😕 Hech narsa topilmadi. Kino kodini yozing yoki nomini tekshiring.", reply_markup=app_kb("🔍 Mini App’da qidirish"))
-    kb = [[InlineKeyboardButton(text=f"🎬 {r['title'][:40]}" + (f" ({r['year']})" if r["year"] else "") + f" · {r['code']}", callback_data=f"mv:{r['id']}")] for r in rows]
-    await m.answer("Topilgan kinolar:", reply_markup=InlineKeyboardMarkup(inline_keyboard=kb))
+        return await say(m, "😕 Hech narsa topilmadi. Kino kodini yozing yoki nomini tekshiring.", reply_markup=app_kb("🔍 Mini App’da qidirish"))
+    kb = [[{"text": f"🎬 {r['title'][:40]}" + (f" ({r['year']})" if r["year"] else "") + f" · {r['code']}", "callback_data": f"mv:{r['id']}"}] for r in rows]
+    await say(m, "Topilgan kinolar:", {"inline_keyboard": kb})
 
 
 async def admin_link(m: Message, url: str):
@@ -129,10 +181,10 @@ async def admin_link(m: Message, url: str):
     try:
         r = await subs.import_from_link(url, m.from_user.id)
     except db.DbError as e:
-        return await m.answer("⚠️ " + e.msg)
+        return await say(m, "⚠️ " + e.msg)
     db.upload_add(m.from_user.id, r["file_kind"], r["file_id"], r["file_unique_id"], r["file_size"], r["duration"], r["title"], r.get("thumb", ""))
     mb = r["file_size"] / 1048576
-    await m.answer(f"✅ Video olindi{f' ({mb:.0f} MB)' if mb else ''}. Endi Mini App → Kino joylash bo‘limida ma’lumotlarini to‘ldiring.",
+    await say(m, f"✅ Video olindi{f' ({mb:.0f} MB)' if mb else ''}. Endi Mini App → Kino joylash bo‘limida ma’lumotlarini to‘ldiring.",
                    reply_markup=app_kb("Ma’lumotlarni to‘ldirish", "?tab=post"))
 
 
@@ -146,10 +198,10 @@ async def cb_sub(cb: CallbackQuery):
     if mid:
         res = await deliver.send_movie(cb.message.chat.id, cb.from_user.id, mid)
         if res == "none":
-            await cb.message.answer("Kino topilmadi.")
+            await say(cb.message, "Kino topilmadi.")
     else:
         u = cb.from_user
-        await cb.message.answer(db.get_settings()["welcome"].replace("{name}", u.first_name or "do‘st"), reply_markup=app_kb())
+        await say(cb.message, db.get_settings()["welcome"].replace("{name}", u.first_name or "do‘st"), reply_markup=app_kb())
 
 
 @router.my_chat_member()
@@ -173,7 +225,7 @@ async def cb_movie(cb: CallbackQuery):
         return
     res = await deliver.send_movie(cb.message.chat.id, cb.from_user.id, int(cb.data[3:]))
     if res == "none":
-        await cb.message.answer("😕 Kino topilmadi.")
+        await say(cb.message, "😕 Kino topilmadi.")
 
 
 @router.callback_query(F.data.startswith("ad:"))

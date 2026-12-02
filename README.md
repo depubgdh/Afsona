@@ -34,3 +34,15 @@ BotFather: /setmenubutton shart emas (bot o'zi qo'yadi). Bot Mini App uchun Doma
 
 ## Baza zaxirasi (Render'da kinolar o'chib ketmasligi uchun)
 Bot bazani har 2 daqiqada (o'zgarish bo'lsa) ADMIN_IDS dagi birinchi adminning chatiga `kinobot-backup.sqlite3` sifatida yuborib PIN qiladi. Deploydan keyin baza bo'sh bo'lsa, bot uni shu yerdan o'zi tiklaydi. Qo'lda: zaxira faylini botga yuborsangiz ham tiklanadi. Admin → Sozlamalar → «Hozir zaxira olish» tugmasi bor. Eng ishonchli yo'l baribir Render Disk (DB_PATH=/data/...).
+
+## Premium emoji va kanalga avtomatik post
+
+**Premium emoji** (bot egasida Telegram Premium bo'lishi shart; faqat bot chatidagi xabar va tugmalarda ishlaydi, Mini App ichida emas):
+1. Admin botga emoji to'plami havolasini (`t.me/addemoji/NOM`) yuboradi yoki Mini App → Admin → Sozlamalar → «Bot xabarlaridagi emoji» da yuklaydi.
+   Yoki kerakli emojilarni Premium emoji qilib botga bitta xabarda yuboradi — bot ularni o'rganadi. `/emoji` — holat va yetishmaydigan emojilar.
+2. Rejim: «Premium emoji» yoki «Maxsus belgilar (hozirgi)» — o'sha sozlamalar bo'limida. To'plamda topilmagan emoji oddiy emoji bo'lib qoladi.
+3. Telegram premium emojini rad etsa (masalan Premium tugasa) xabar oddiy emoji bilan o'zi qayta yuboriladi.
+
+**Kanalga avtomatik post:** botni kanalga admin qiling → Mini App → Admin → Sozlamalar → «Kanalga avtomatik post» da kanalni tanlang (yoki @nom/havola/ID yozing).
+Yangi kino qo'shilganda kanalga kinoning rasmi va tagida «Botda ko'rish» tugmasi chiqadi. «Mini App'da ko'rish» tugmasi faqat BotFather'da Mini App yoqilgan bo'lsa ishlaydi.
+Kanal postlarida Telegram bot uchun premium emojiga ruxsat bermaydi, shuning uchun u yerda oddiy belgilar ishlatiladi.

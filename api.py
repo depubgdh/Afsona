@@ -11,6 +11,8 @@ import config
 import db
 import deliver
 import backup
+import channel
+import emo
 import subs
 import tgapi
 
@@ -319,6 +321,7 @@ async def api_movie_create(c, d):
         except Exception:
             pass
     m = db.movie_get(mid)
+    asyncio.ensure_future(channel.post_movie(mid))                 # kanal ulangan bo'lsa — afisha + tugmalar avtomatik chiqadi
     return {"id": mid, "code": m["code"]}
 
 
@@ -468,6 +471,67 @@ async def api_a_broadcast(c, d):
     ids = db.all_user_ids()
     asyncio.ensure_future(tgapi.broadcast(ids, text))
     return {"queued": len(ids)}
+
+
+# ---------------- admin: premium emoji ----------------
+@route("admin/emoji", admin=True)
+async def api_a_emoji(c, d):
+    return emo.status()
+
+
+@route("admin/emoji/save", admin=True)
+async def api_a_emoji_save(c, d):
+    if d.get("clear"):
+        emo.clear()
+    if d.get("mode") in ("premium", "symbol"):
+        emo.set_mode(d["mode"])
+    ref = str(d.get("ref", "")).strip()
+    if ref:
+        await emo.load_set(emo.parse_set(ref))
+    return emo.status()
+
+
+# ---------------- admin: kanalga avtomatik post ----------------
+def _channel():
+    cid = channel.chat_id()
+    r = db.chat_get(cid) if cid else None
+    chat = {"chat_id": cid, "title": (r["title"] if r else str(cid)), "username": (r["username"] if r else ""), "is_admin": bool(r and r["is_admin"])} if cid else None
+    opts = [{"chat_id": x["chat_id"], "title": x["title"], "username": x["username"]} for x in db.chat_list() if x["is_admin"] and x["type"] == "channel"]
+    return {"chat": chat, "on": db.get_text("post_on", "1") == "1", "app_btn": channel.app_button(), "options": opts, "bot": config.BOT_USERNAME}
+
+
+@route("admin/channel", admin=True)
+async def api_a_channel(c, d):
+    return _channel()
+
+
+@route("admin/channel/save", admin=True)
+async def api_a_channel_save(c, d):
+    if d.get("clear"):
+        db.set_text("post_channel", "")
+    ref = str(d.get("ref", "")).strip()
+    if ref:
+        ch = await subs.add_by_ref(ref)
+        if not ch["is_admin"]:
+            raise ApiError(400, "not_admin", "Bot bu kanalda admin emas. Botni kanalga admin qiling (post yozish huquqi bilan) va qayta urinib ko‘ring")
+        db.set_text("post_channel", str(ch["chat_id"]))
+    if "on" in d:
+        db.set_text("post_on", "1" if d["on"] else "0")
+    if "app_btn" in d:
+        db.set_text("post_app_btn", "1" if d["app_btn"] else "0")
+    return _channel()
+
+
+@route("admin/channel/test", admin=True)
+async def api_a_channel_test(c, d):
+    if not channel.chat_id():
+        raise ApiError(400, "no_channel", "Avval kanalni ulang")
+    r = await channel.post_latest()
+    if r == "none":
+        raise ApiError(400, "no_movie", "Hali kino yo‘q — avval bitta kino qo‘shing")
+    if r != "ok":
+        raise ApiError(400, "post_fail", "Yuborilmadi: " + r.replace("fail: ", ""))
+    return {"ok": True}
 
 
 # ---------------- admin: majburiy obuna kanallari ----------------

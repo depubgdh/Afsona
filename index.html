@@ -799,6 +799,45 @@ body.hidenav #nav{display:none}
       F.top_mode = h("select", { class: "field" }, h("option", { value: "auto" }, "Avtomatik — eng ko‘p ko‘rilganlar"), h("option", { value: "manual" }, "Qo‘lda — men tanlagan tartib")); F.top_mode.value = s.top_mode;
       body.appendChild(h("div", { class: "lbl" }, "Top ro‘yxat rejimi")); body.appendChild(F.top_mode);
       F.welcome = h("textarea", { class: "field" }, s.welcome); body.appendChild(h("div", { class: "lbl" }, "/start xabari ({name} — ism)")); body.appendChild(F.welcome);
+      const drawEmoji = (box, e) => {
+        box.textContent = "";
+        const mode = h("select", { class: "field" }, h("option", { value: "premium" }, "Premium emoji"), h("option", { value: "symbol" }, "Maxsus belgilar (hozirgi)")); mode.value = e.mode;
+        const ref = h("input", { class: "field", placeholder: "t.me/addemoji/… (emoji to‘plami havolasi)" });
+        const upd = (r) => drawEmoji(box, r);
+        box.appendChild(h("b", null, "Bot xabarlaridagi emoji"));
+        box.appendChild(h("div", { class: "note" }, "«Premium emoji» tanlansa, botdagi xabar va tugmalardagi emojilar Premium emojiga aylanadi. «Maxsus belgilar» tanlansa hozirgi belgilar o‘zgarishsiz qoladi. Premium emoji faqat bot egasida Telegram Premium bo‘lsa ishlaydi, bo‘lmasa oddiy emoji ko‘rinadi."));
+        box.appendChild(h("div", { class: "lbl" }, "Rejim")); box.appendChild(mode);
+        box.appendChild(h("button", { class: "btn s", style: "margin-top:10px", onclick: () => api("admin/emoji/save", { mode: mode.value }).then((r) => { toast("Saqlandi"); upd(r); }).catch(fail) }, svg("check"), "Rejimni saqlash"));
+        box.appendChild(h("div", { class: "lbl" }, "Premium emoji to‘plami — topilgan: " + e.count + " / " + e.total));
+        box.appendChild(ref);
+        box.appendChild(h("div", { class: "row2", style: "margin-top:10px" },
+          h("button", { class: "btn p s", style: "width:100%", onclick: () => api("admin/emoji/save", { ref: ref.value }).then((r) => { toast("Yuklandi: " + r.count + " / " + r.total); upd(r); }).catch(fail) }, svg("link"), "To‘plamni yuklash"),
+          h("button", { class: "btn d s", style: "width:100%", onclick: () => { if (confirm("Premium emoji xaritasi tozalansinmi?")) api("admin/emoji/save", { clear: true }).then(upd).catch(fail); } }, svg("trash"), "Tozalash")));
+        if (e.count < e.total) box.appendChild(h("div", { class: "note" }, "Topilmagan emojilar oddiy emoji bo‘lib qoladi. Ro‘yxatni va qo‘shimcha usulni (o‘zingiz tanlagan Premium emojilarni botga yuborish) botda /emoji buyrug‘i ko‘rsatadi."));
+      };
+      const drawChannel = (box, c) => {
+        box.textContent = "";
+        const upd = (r) => drawChannel(box, r);
+        const sel = h("select", { class: "field" }, h("option", { value: "" }, "Ro‘yxatdan tanlang…"), c.options.map((o) => h("option", { value: String(o.chat_id) }, o.title + (o.username ? " (@" + o.username + ")" : ""))));
+        const ref = h("input", { class: "field", placeholder: "@kanal_nomi yoki t.me havola yoki ID" });
+        const sw = (on, key) => { const b = h("button", { class: "tg-sw" + (on ? " on" : "") }, h("i")); b.onclick = () => api("admin/channel/save", { [key]: !on }).then(upd).catch(fail); return b; };
+        box.appendChild(h("b", { class: "inl" }, svg("mega", "s"), "Kanalga avtomatik post"));
+        box.appendChild(h("div", { class: "note" }, "Botga yangi kino qo‘shilganda kanalga kinoning rasmi va tagida «Botda ko‘rish» tugmasi chiqadi. Avval botni kanalga ADMIN qiling (post yozish huquqi bilan)."));
+        box.appendChild(h("div", { class: "note", style: "color:var(--" + (c.chat && !c.chat.is_admin ? "red" : "muted") + ")" }, c.chat ? "Ulangan kanal: " + c.chat.title + (c.chat.username ? " (@" + c.chat.username + ")" : "") + (c.chat.is_admin ? "" : " — bot admin emas!") : "Kanal ulanmagan"));
+        box.appendChild(h("div", { class: "lbl" }, "Kanalni tanlang")); box.appendChild(sel);
+        box.appendChild(h("div", { class: "lbl" }, "yoki havola / @nom / ID")); box.appendChild(ref);
+        box.appendChild(h("div", { class: "row2", style: "margin-top:10px" },
+          h("button", { class: "btn p s", style: "width:100%", onclick: () => { const v = (ref.value || "").trim() || sel.value; if (!v) return toast("Kanalni tanlang yoki havola yozing"); api("admin/channel/save", { ref: v }).then((r) => { toast("Kanal ulandi"); upd(r); }).catch(fail); } }, svg("link"), "Ulash"),
+          h("button", { class: "btn s", style: "width:100%", onclick: () => api("admin/channel/test").then(() => toast("Oxirgi kino kanalga yuborildi")).catch(fail) }, svg("send"), "Sinab ko‘rish")));
+        if (c.chat) box.appendChild(h("button", { class: "btn d s", style: "margin-top:10px", onclick: () => { if (confirm("Kanal uzilsinmi?")) api("admin/channel/save", { clear: true }).then(upd).catch(fail); } }, svg("x"), "Kanalni uzish"));
+        box.appendChild(h("div", { class: "crow", style: "margin-top:12px" }, svg("send"), h("div", { class: "ct" }, h("b", null, "Avtomatik post"), h("small", null, c.on ? "yoqilgan" : "o‘chirilgan")), sw(c.on, "on")));
+        box.appendChild(h("div", { class: "crow" }, svg("play"), h("div", { class: "ct" }, h("b", null, "«Mini App’da ko‘rish» tugmasi"), h("small", null, "BotFather’da Mini App yoqilgan bo‘lsa yoqing")), sw(c.app_btn, "app_btn")));
+      };
+      const emBox = h("div", { class: "glass pg", style: "margin-top:18px" }, h("b", null, "Bot xabarlaridagi emoji"), h("div", { class: "note" }, "Yuklanmoqda…"));
+      const chBox = h("div", { class: "glass pg", style: "margin-top:18px" }, h("b", null, "Kanalga avtomatik post"), h("div", { class: "note" }, "Yuklanmoqda…"));
+      body.appendChild(emBox); body.appendChild(chBox);
+      api("admin/emoji").then((e) => drawEmoji(emBox, e)).catch(fail);
+      api("admin/channel").then((c2) => drawChannel(chBox, c2)).catch(fail);
       body.appendChild(h("div", { class: "glass pg", style: "margin-top:18px" }, h("b", null, "Baza zaxirasi"), h("div", { class: "note" }, "Bot bazani o‘zi har 2 daqiqada sizning chatingizga yuborib turadi. Yangi fayllarni GitHub'ga tashlashdan oldin shu tugmani bosib qo‘ying."),
         h("button", { class: "btn s", onclick: () => api("admin/backup").then(() => toast("Zaxira chatingizga yuborildi")).catch(fail) }, svg("send"), "Hozir zaxira olish")));
       body.appendChild(h("button", { class: "btn p", style: "margin-top:16px", onclick: () => { const v = {}; for (const k in F) v[k] = F[k].value; api("admin/settings/save", { values: v }).then((r) => { Object.assign(S.me.settings, { forced_every_min: r.settings.forced_every_min, forced_skip_sec: r.settings.forced_skip_sec }); toast("Saqlandi"); S.home = null; loadHome(); }).catch(fail); } }, "Saqlash"));
@@ -817,7 +856,7 @@ body.hidenav #nav{display:none}
   }
 
   /* ---------- ishga tushirish ---------- */
-  function openFromUrl() { const mv = qs.get("movie"); if (mv) { qs.delete("movie"); openMovie(+mv); } }
+  function openFromUrl() { const mv = qs.get("movie"); if (mv) { qs.delete("movie"); openMovie(+mv); return; } try { const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param, mm = /^m(\d+)$/.exec(sp || ""); if (mm) openMovie(+mm[1]); } catch (e) {} }
   async function boot() {
     try {
       S.me = await api("me");
